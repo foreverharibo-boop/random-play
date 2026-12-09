@@ -28,6 +28,11 @@ function buildDialog() {
         <p class="rp-hint rp-bottom">뽑기는 미리보기예요. 적용하면 채팅과 설정이 바뀌어요.<br>저장하지 않은 설정은 적용 전에 저장해 주세요.</p>
         <button class="rp-refresh">목록 다시 확인</button>`;
     document.body.append(dialog);
+    // This body-level dialog sits outside ST's drawers. Keep its interactions
+    // from reaching the host's touchstart/mousedown outside-drawer handlers.
+    for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click']) {
+        dialog.addEventListener(type, event => event.stopPropagation());
+    }
     $('.rp-close').addEventListener('click', () => { if (!run?.applying) dialog.close(); });
     dialog.addEventListener('cancel', event => { if (run?.applying) event.preventDefault(); });
     dialog.addEventListener('close', () => {

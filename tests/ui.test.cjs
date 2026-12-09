@@ -81,6 +81,34 @@ async function fixture({histories={},characters=['A','B','C'],profiles=['P1','P2
 }
 const cardName=(page,kind)=>page.locator(`[data-kind=${kind}] .rp-name`).textContent();
 
+test('refresh keeps the surrounding drawer and popup open for touch and mouse input',async()=>{
+    const {page,errors}=await fixture();
+    try{
+        await page.evaluate(()=>{
+            const drawer=document.getElementById('extensions_settings2');
+            drawer.classList.add('openDrawer');
+            // Mirror ST's bubbling html listener: an interaction outside any
+            // open drawer closes unpinned drawers. The dialog lives in body.
+            for(const type of ['touchstart','mousedown'])document.documentElement.addEventListener(type,event=>{
+                if(!event.target.closest('.openDrawer'))drawer.classList.remove('openDrawer');
+            });
+        });
+        for(const touch of [false,true]){
+            await page.locator('.rp-all').click();
+            assert.notEqual(await cardName(page,'character'),'아직 뽑지 않았어요');
+            if(touch)await page.locator('.rp-refresh').tap();
+            else await page.locator('.rp-refresh').click();
+            assert.equal(await cardName(page,'character'),'아직 뽑지 않았어요');
+            assert.equal(await page.locator('#extensions_settings2').evaluate(e=>e.classList.contains('openDrawer')),true);
+            assert.equal(await page.locator('dialog').evaluate(e=>e.open),true);
+        }
+        await page.locator('.rp-close').click();
+        assert.equal(await page.locator('dialog').evaluate(e=>e.open),false);
+        assert.equal(await page.locator('#extensions_settings2').evaluate(e=>e.classList.contains('openDrawer')),true);
+        assert.deepEqual(errors,[]);
+    }finally{await page.close();}
+});
+
 test('all draws are previews; individual rerolls preserve the other two; names are escaped',async()=>{
     const {page,requests,errors}=await fixture({characters:['<img src=x onerror=alert(1)>','B']});
     try{
