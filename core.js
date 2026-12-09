@@ -1,4 +1,24 @@
 // Character classification matches SillyTavern Android 0.1.43.
+export const PICKER_KINDS = ['profile', 'preset', 'character'];
+
+export function normalizeEnabled(saved = {}) {
+    return Object.fromEntries(PICKER_KINDS.map(kind => [kind, saved?.[kind] !== false]));
+}
+
+export function checkedSelection(selection, enabled) {
+    return Object.fromEntries(PICKER_KINDS.filter(kind => enabled[kind] && selection[kind])
+        .map(kind => [kind, selection[kind]]));
+}
+
+export function drawSelection(selection, enabled, kind, candidates) {
+    const next = { ...selection };
+    for (const key of PICKER_KINDS.filter(key => enabled[key] && (kind === 'all' || key === kind))) {
+        const id = item => key === 'character' ? item.avatar : item.id;
+        next[key] = pick(candidates(key), selection[key] && id(selection[key]), id);
+    }
+    return next;
+}
+
 export function pick(items, previousId, id = item => item.id) {
     const pool = items.length > 1 ? items.filter(item => id(item) !== previousId) : items;
     if (!pool.length) return null;

@@ -119,3 +119,45 @@ test('character-bound settings report conflicts without reapplying during transl
     assert.deepEqual(calls.slice(calls.indexOf('chat')),['chat']);
     assert.equal(calls.filter(call=>call==='preset').length,1);
 });
+
+test('checkbox preferences default to all enabled and retain explicit exclusions',()=>{
+    assert.deepEqual(core.normalizeEnabled(),{profile:true,preset:true,character:true});
+    assert.deepEqual(core.normalizeEnabled({preset:false}),{profile:true,preset:false,character:true});
+    assert.deepEqual(core.normalizeEnabled(null),{profile:true,preset:true,character:true});
+});
+test('all eight checkbox combinations reroll only checked fields',()=>{
+    const kinds=core.PICKER_KINDS;
+    for(let mask=0;mask<8;mask++){
+        const enabled=Object.fromEntries(kinds.map((kind,i)=>[kind,Boolean(mask&(1<<i))]));
+        const previous={profile:{id:'old-p'},preset:{id:'old-q'},character:{avatar:'old-c'}};
+        const calls=[];
+        const next=core.drawSelection(previous,enabled,'all',kind=>{
+            calls.push(kind);return [previous[kind],kind==='character'?{avatar:'new-c'}:{id:'new-'+kind}];
+        });
+        assert.deepEqual(calls,kinds.filter(kind=>enabled[kind]));
+        for(const kind of kinds){
+            if(enabled[kind])assert.notDeepEqual(next[kind],previous[kind]);
+            else assert.equal(next[kind],previous[kind]);
+        }
+        assert.equal(previous.profile.id,'old-p');
+    }
+});
+test('individual rerolls cannot draw an unchecked item or change other results',()=>{
+    const previous={profile:{id:'p'},preset:{id:'q'},character:{avatar:'c'}};
+    const enabled={profile:true,preset:false,character:true};
+    assert.deepEqual(core.drawSelection(previous,enabled,'preset',()=>assert.fail('unchecked request')),previous);
+    const next=core.drawSelection(previous,enabled,'character',()=>[{avatar:'d'}]);
+    assert.equal(next.profile,previous.profile);assert.equal(next.preset,previous.preset);assert.equal(next.character.avatar,'d');
+});
+test('unchecked stale results never reach application in any checkbox combination',async()=>{
+    for(let mask=0;mask<8;mask++){
+        const {host,calls,selection}=fixture();
+        const enabled=Object.fromEntries(core.PICKER_KINDS.map((kind,i)=>[kind,Boolean(mask&(1<<i))]));
+        const selected=core.checkedSelection(selection,enabled);
+        if(!mask){await assert.rejects(core.applySelection(selected,host),/먼저 항목/);assert.deepEqual(calls,[]);continue;}
+        await core.applySelection(selected,host);
+        assert.equal(calls.includes('profile'),enabled.profile);
+        assert.equal(calls.includes('preset'),enabled.preset);
+        assert.equal(calls.includes('character:c.png'),enabled.character);
+    }
+});

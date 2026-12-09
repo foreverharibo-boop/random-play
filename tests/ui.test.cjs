@@ -288,3 +288,56 @@ test('picker hands off before a slow chat-open extension and never changes setti
         assert.deepEqual(await page.evaluate(()=>log),before);assert.deepEqual(errors,[]);
     }finally{await page.close();}
 });
+
+test('unchecked preview results are excluded from rerolls and application',async()=>{
+    const {page,errors}=await fixture();
+    try{
+        await page.locator('.rp-all').click();
+        const preset=await cardName(page,'preset');
+        await page.locator('[data-enable=profile]').uncheck();
+        await page.locator('[data-enable=character]').uncheck();
+        assert.equal(await cardName(page,'profile'),'뽑기 제외');
+        assert.equal(await cardName(page,'character'),'뽑기 제외');
+        assert.equal(await page.locator('[data-draw=profile]').isDisabled(),true);
+        await page.locator('.rp-all').click();
+        assert.notEqual(await cardName(page,'preset'),preset);
+        const chosen=await cardName(page,'preset');
+        await page.locator('.rp-apply').click();await page.waitForFunction(()=>!document.querySelector('dialog').open);
+        const state=await page.evaluate(()=>({log,preset:selectedPreset,character:ctx.characterId,profile:ctx.extensionSettings.connectionManager.selectedProfile}));
+        assert.equal(state.preset,chosen);assert.equal(state.character,undefined);assert.equal(state.profile,null);
+        assert.equal(state.log.some(item=>item.startsWith('character:')||item.startsWith('profile-')),false);
+        assert.deepEqual(errors,[]);
+    }finally{await page.close();}
+});
+test('disabling characters stops history work and allows the other fields to draw immediately',async()=>{
+    const {page,requests}=await fixture({characters:Array.from({length:12},(_,i)=>'C'+i),slow:150});
+    try{
+        await page.locator('[data-mode=new]').click();
+        await page.locator('[data-enable=character]').uncheck();
+        assert.equal(await page.locator('.rp-all').isDisabled(),false);
+        assert.equal(await page.locator('[data-mode=new]').isDisabled(),true);
+        await page.locator('.rp-all').click();
+        assert.notEqual(await cardName(page,'profile'),'아직 뽑지 않았어요');
+        await page.waitForTimeout(220);const count=requests.length;assert.ok(count<=3);
+        await page.locator('.rp-close').click();await page.locator('#random-play-menu').click();
+        assert.equal(await page.locator('[data-enable=character]').isChecked(),false);
+        await page.locator('.rp-all').click();assert.equal(requests.length,count);
+        await page.locator('[data-enable=character]').check();
+        await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
+        assert.equal(await page.locator('[data-mode=new]').isDisabled(),false);
+    }finally{await page.close();}
+});
+test('empty checkbox selection disables draw and apply and survives reopening and refresh',async()=>{
+    const {page}=await fixture();
+    try{
+        for(const kind of ['profile','preset','character'])await page.locator(`[data-enable=${kind}]`).uncheck();
+        assert.equal(await page.locator('.rp-all').isDisabled(),true);
+        assert.equal(await page.locator('.rp-apply').isDisabled(),true);
+        await page.locator('.rp-refresh').click();
+        await page.locator('.rp-close').click();await page.locator('#random-play-menu').click();
+        for(const kind of ['profile','preset','character'])assert.equal(await page.locator(`[data-enable=${kind}]`).isChecked(),false);
+        await page.locator('[data-enable=character]').check();await page.locator('.rp-all').click();
+        assert.equal(await page.locator('.rp-apply').isDisabled(),false);
+        assert.equal(await cardName(page,'preset'),'뽑기 제외');
+    }finally{await page.close();}
+});

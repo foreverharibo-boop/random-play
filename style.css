@@ -24,6 +24,9 @@
 #random-play-dialog .rp-card { display: flex; gap: 8px; align-items: center; border: 1px solid var(--SmartThemeBorderColor, #666); padding: 9px; border-radius: 11px; }
 #random-play-dialog .rp-card-body { min-width: 0; flex: 1; }
 #random-play-dialog .rp-label { font-size: 10px; opacity: .65; }
+#random-play-dialog .rp-toggle { display: flex; align-items: center; gap: 5px; width: fit-content; min-height: 24px; cursor: pointer; }
+#random-play-dialog .rp-toggle input { appearance: auto; width: 15px; height: 15px; min-width: 15px; flex: 0 0 15px; margin: 0; cursor: pointer; }
+#random-play-dialog .rp-excluded .rp-name { opacity: .45; font-weight: 400; }
 #random-play-dialog .rp-name { font-size: 13px; font-weight: 650; overflow-wrap: anywhere; margin: 2px 0; }
 #random-play-dialog .rp-detail { font-size: 9px; opacity: .6; }
 #random-play-dialog .rp-card button { width: 36px; flex-shrink: 0; font-size: 20px; padding: 0; }

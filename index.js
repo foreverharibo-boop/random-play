@@ -1,4 +1,4 @@
-import { applySelection, livePlayed, pick, scanCharacters } from './core.js';
+import { applySelection, checkedSelection, drawSelection, livePlayed, normalizeEnabled, PICKER_KINDS, scanCharacters } from './core.js';
 import { createHost } from './host.js';
 import { createHistoryCache, watchHistoryChanges } from './history-cache.js';
 
@@ -31,6 +31,17 @@ function buildDialog() {
         <p class="rp-hint rp-bottom">뽑기는 미리보기예요. 적용하면 채팅과 설정이 바뀌어요.<br>저장하지 않은 설정은 적용 전에 저장해 주세요.</p>
         <button class="rp-refresh">목록 다시 확인</button>`;
     document.body.append(dialog);
+    for (const kind of PICKER_KINDS) {
+        const title = $(`[data-kind="${kind}"] .rp-label`);
+        const label = document.createElement('label');
+        label.className = 'rp-toggle';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.dataset.enable = kind;
+        title.replaceWith(label);
+        label.append(checkbox, title);
+        checkbox.addEventListener('change', () => setEnabled(kind, checkbox.checked));
+    }
     // This body-level dialog sits outside ST's drawers. Keep its interactions
     // from reaching the host's touchstart/mousedown outside-drawer handlers.
     for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click']) {
@@ -64,18 +75,23 @@ function candidates(kind) {
 
 function render() {
     if (!run) return;
-    const scanning = run.mode !== 'all' && !run.complete;
+    const scanning = run.enabled.character && run.mode !== 'all' && !run.complete;
     for (const button of dialog.querySelectorAll('[data-mode]')) {
         button.setAttribute('aria-pressed', String(button.dataset.mode === run.mode));
-        button.disabled = run.applying;
+        button.disabled = run.applying || !run.enabled.character;
     }
     for (const kind of ['profile', 'preset', 'character']) {
         const card = $(`[data-kind="${kind}"]`);
         const selected = run.selection[kind];
+        const enabled = run.enabled[kind];
+        const checkbox = card.querySelector('[data-enable]');
+        checkbox.checked = enabled;
+        checkbox.disabled = run.applying;
+        card.classList.toggle('rp-excluded', !enabled);
         const count = candidates(kind).length;
-        card.querySelector('.rp-name').textContent = selected?.name || (count ? '아직 뽑지 않았어요' : kind === 'character' && scanning ? '대화 기록 확인 중…' : '뽑을 항목이 없어요');
-        card.querySelector('.rp-detail').textContent = kind === 'character' && scanning ? `${run.progress}명 확인 중` : `${count}${kind === 'character' ? '명' : '개'} 중 랜덤${kind === 'profile' && selected?.mode === 'tc' ? ' · 텍스트 완성' : ''}`;
-        card.querySelector('button').disabled = run.applying || !count || (kind === 'character' && scanning);
+        card.querySelector('.rp-name').textContent = !enabled ? '뽑기 제외' : selected?.name || (count ? '아직 뽑지 않았어요' : kind === 'character' && scanning ? '대화 기록 확인 중…' : '뽑을 항목이 없어요');
+        card.querySelector('.rp-detail').textContent = !enabled ? '' : kind === 'character' && scanning ? `${run.progress}명 확인 중` : `${count}${kind === 'character' ? '명' : '개'} 중 랜덤${kind === 'profile' && selected?.mode === 'tc' ? ' · 텍스트 완성' : ''}`;
+        card.querySelector('button').disabled = run.applying || !enabled || !count || (kind === 'character' && scanning);
     }
     const portrait = $('.rp-portrait');
     const avatar = run.selection.character?.avatar;
@@ -85,9 +101,10 @@ function render() {
         portrait.onerror = () => { portrait.hidden = true; };
         portrait.src = '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar);
     } else if (!avatar) { portrait.hidden = true; delete portrait.dataset.avatar; portrait.removeAttribute('src'); }
-    const hasResults = Object.values(run.selection).some(Boolean);
-    $('.rp-all').disabled = run.applying || scanning || !['profile', 'preset', 'character'].some(kind => candidates(kind).length);
-    $('.rp-all').textContent = hasResults ? '🎲 전체 다시 뽑기' : '🎲 전체 뽑기';
+    const hasResults = Object.keys(checkedSelection(run.selection, run.enabled)).length > 0;
+    $('.rp-all').disabled = run.applying || scanning || !PICKER_KINDS.some(kind => run.enabled[kind] && candidates(kind).length);
+    const scope = PICKER_KINDS.every(kind => run.enabled[kind]) ? '전체' : '선택';
+    $('.rp-all').textContent = `🎲 ${scope}${hasResults ? ' 다시' : ''} 뽑기`;
     $('.rp-apply').disabled = run.applying || !hasResults || run.pending;
     $('.rp-apply').textContent = run.applying ? '적용 중…' : '이 조합 적용';
     $('.rp-refresh').disabled = run.applying;
@@ -97,9 +114,10 @@ function render() {
 function describe() {
     if (!run || run.applying) return;
     const unknown = [...run.states.values()].filter(state => state === 'unknown').length;
-    if (run.mode !== 'all' && !run.complete) say('대화 기록을 확인하고 있어요…');
+    if (!PICKER_KINDS.some(kind => run.enabled[kind])) say('뽑을 항목을 체크해 주세요.');
+    else if (run.enabled.character && run.mode !== 'all' && !run.complete) say('대화 기록을 확인하고 있어요…');
     else if (run.selection.profile?.mode !== 'cc' && run.selection.profile && run.selection.preset) say('텍스트 완성 프로필과 채팅 완성 프리셋은 함께 적용할 수 없어요. 연결 프로필을 다시 뽑아 주세요.');
-    else if (run.mode !== 'all' && unknown) say(`기록을 확인하지 못한 ${unknown}명은 제외했어요. ‘목록 다시 확인’으로 재시도할 수 있어요.`);
+    else if (run.enabled.character && run.mode !== 'all' && unknown) say(`기록을 확인하지 못한 ${unknown}명은 제외했어요. ‘목록 다시 확인’으로 재시도할 수 있어요.`);
     else say('');
 }
 
@@ -116,7 +134,7 @@ async function scan(session) {
 }
 
 function setMode(mode) {
-    if (!run || run.applying) return;
+    if (!run || run.applying || !run.enabled.character) return;
     run.mode = mode;
     run.selection.character = null;
     const ctx = getContext();
@@ -126,13 +144,22 @@ function setMode(mode) {
     if (mode !== 'all' && !run.complete && !run.scan) run.scan = scan(run);
 }
 
+function setEnabled(kind, enabled) {
+    if (!run || run.applying || !PICKER_KINDS.includes(kind)) return;
+    run.enabled[kind] = enabled;
+    if (!enabled) delete run.selection[kind];
+    const ctx = getContext();
+    ctx.extensionSettings[KEY] = { ...ctx.extensionSettings[KEY], enabled: { ...run.enabled } };
+    ctx.saveSettingsDebounced();
+    // Cancelling a character scan retains already cached classifications.
+    if (kind === 'character') refresh(false, true);
+    else { render(); describe(); }
+}
+
 function draw(kind) {
     if (!run || run.applying) return;
-    if ((kind === 'character' || kind === 'all') && run.mode !== 'all' && !run.complete) return;
-    for (const key of kind === 'all' ? ['profile', 'preset', 'character'] : [kind]) {
-        const id = item => key === 'character' ? item.avatar : item.id;
-        run.selection[key] = pick(candidates(key), run.selection[key] && id(run.selection[key]), id);
-    }
+    if (run.enabled.character && (kind === 'character' || kind === 'all') && run.mode !== 'all' && !run.complete) return;
+    run.selection = drawSelection(run.selection, run.enabled, kind, candidates);
     render(); describe();
 }
 
@@ -154,7 +181,7 @@ async function apply() {
     session.applying = true;
     render(); say('뽑은 조합을 적용하고 있어요…');
     try {
-        await applySelection(session.selection, host, () => revealChat(session));
+        await applySelection(checkedSelection(session.selection, session.enabled), host, () => revealChat(session));
         if (active(session)) revealChat(session);
     } catch (error) {
         if (active(session)) { session.pending = Boolean(error.pending); say(error.message || '적용하지 못했어요. 현재 설정을 확인해 주세요.'); }
@@ -171,14 +198,15 @@ async function apply() {
 function refresh(force = true, preserveSelection = false) {
     if (!run || run.applying) return;
     const mode = run.mode;
+    const enabled = run.enabled;
     run.abort?.abort();
     if (force) historyCache.clear();
     const characters = host.characters();
     const states = historyCache.snapshot(characters, getContext());
     const selection = preserveSelection ? { ...run.selection, character: null } : {};
-    run = { mode, states, complete: states.size === characters.length, scan: null, progress: states.size, abort: new AbortController(), selection, applying: false, pending: Boolean(run.pending), focus: run.focus };
+    run = { mode, enabled, states, complete: states.size === characters.length, scan: null, progress: states.size, abort: new AbortController(), selection, applying: false, pending: Boolean(run.pending), focus: run.focus };
     render(); describe();
-    if (mode !== 'all' && !run.complete) run.scan = scan(run);
+    if (enabled.character && mode !== 'all' && !run.complete) run.scan = scan(run);
 }
 
 function open() {
@@ -188,8 +216,8 @@ function open() {
     }
     if (!dialog) buildDialog();
     if (dialog.open) return;
-    const saved = getContext().extensionSettings[KEY]?.mode;
-    run = { mode: ['new', 'played', 'all'].includes(saved) ? saved : 'all', focus: document.activeElement };
+    const saved = getContext().extensionSettings[KEY];
+    run = { mode: ['new', 'played', 'all'].includes(saved?.mode) ? saved.mode : 'all', enabled: normalizeEnabled(saved?.enabled), focus: document.activeElement };
     dialog.showModal();
     refresh(false);
 }
