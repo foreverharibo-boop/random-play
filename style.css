@@ -1,0 +1,41 @@
+#random-play-dialog {
+    box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-width: none;
+    max-height: 90vh; max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain;
+    margin: auto; padding: 20px; border: 1px solid var(--SmartThemeBorderColor, #666);
+    border-radius: 20px; background: var(--SmartThemeBlurTintColor, #23212a);
+    color: var(--SmartThemeBodyColor, #eee); font: 14px/1.5 var(--mainFontFamily, system-ui, sans-serif);
+    backdrop-filter: blur(24px); text-align: left; box-shadow: 0 16px 60px #0005;
+}
+#random-play-dialog::backdrop { background: #0006; }
+#random-play-dialog * { box-sizing: border-box; }
+#random-play-dialog .rp-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#random-play-dialog h2 { margin: 0; font-size: 23px; color: inherit; }
+#random-play-dialog .rp-eyebrow { font-size: 10px; letter-spacing: .18em; opacity: .6; }
+#random-play-dialog button { font: inherit; color: inherit; border: 1px solid var(--SmartThemeBorderColor, #666); background: transparent; border-radius: 10px; cursor: pointer; min-height: 44px; padding: 8px 12px; margin: 0; }
+#random-play-dialog button:disabled { opacity: .4; cursor: default; }
+#random-play-dialog button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#random-play-dialog button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); }
+#random-play-dialog .rp-close { font-size: 26px; border: 0; min-width: 44px; }
+#random-play-dialog .rp-intro { margin: 8px 0 16px; opacity: .8; }
+#random-play-dialog .rp-modes { display: flex; gap: 6px; }
+#random-play-dialog .rp-modes button { flex: 1; min-width: 0; font-size: 12px; padding: 8px 5px; }
+#random-play-dialog [aria-pressed=true] { font-weight: 700; border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }
+#random-play-dialog .rp-hint { font-size: 11px; opacity: .65; margin: 10px 0 14px; }
+#random-play-dialog .rp-results { display: grid; gap: 9px; }
+#random-play-dialog .rp-card { display: flex; gap: 12px; align-items: center; border: 1px solid var(--SmartThemeBorderColor, #666); padding: 13px; border-radius: 14px; }
+#random-play-dialog .rp-card-body { min-width: 0; flex: 1; }
+#random-play-dialog .rp-label { font-size: 11px; opacity: .65; }
+#random-play-dialog .rp-name { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; margin: 3px 0; }
+#random-play-dialog .rp-detail { font-size: 10px; opacity: .6; }
+#random-play-dialog .rp-card button { width: 44px; flex-shrink: 0; font-size: 23px; padding: 0; }
+#random-play-dialog .rp-portrait { width: 50px; height: 64px; object-fit: cover; border-radius: 9px; }
+#random-play-dialog .rp-status { min-height: 36px; font-size: 12px; margin: 14px 0; overflow-wrap: anywhere; }
+#random-play-dialog .rp-actions { display: flex; gap: 8px; }
+#random-play-dialog .rp-actions button { flex: 1; font-weight: 650; min-width: 0; }
+#random-play-dialog .rp-apply { background: color-mix(in srgb, currentColor 12%, transparent); }
+#random-play-dialog .rp-bottom { margin-bottom: 0; }
+#random-play-dialog .rp-refresh { display: block; margin: 4px 0 0 auto; border: 0; font-size: 11px; }
+#random-play-dialog [hidden] { display: none !important; }
+#random-play-menu { width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.random-play-settings p { font-size: 12px; }
+@media (max-width: 360px) { #random-play-dialog { padding: 14px; } #random-play-dialog .rp-actions button { font-size: 12px; } }

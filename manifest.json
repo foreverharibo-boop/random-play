@@ -1,0 +1,13 @@
+{
+  "display_name": "랜덤플레이",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "foreverharibo-boop",
+  "homePage": "https://github.com/foreverharibo-boop/random-play",
+  "version": "1.0.0",
+  "minimum_client_version": "1.12.6",
+  "auto_update": false
+}
