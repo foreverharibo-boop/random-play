@@ -15,11 +15,9 @@ function buildDialog() {
     dialog.setAttribute('aria-labelledby', 'rp-title');
     dialog.innerHTML = `
         <header class="rp-header"><div><span class="rp-eyebrow">RANDOM PLAY</span><h2 id="rp-title">🎲 랜덤플레이</h2></div><button class="rp-close" aria-label="닫기">×</button></header>
-        <p class="rp-intro">오늘은 어떤 조합으로 놀까?</p>
         <div class="rp-modes" role="group" aria-label="캐릭터 뽑기 범위">
             <button data-mode="new">안 해본 캐</button><button data-mode="played">해본 캐</button><button data-mode="all">전체</button>
         </div>
-        <p class="rp-hint">그리팅을 제외한 현재 저장된 1:1 대화 기준이에요.<br>삭제한 대화와 그룹 대화는 제외해요.</p>
         <div class="rp-results">
             <section class="rp-card" data-kind="profile"><div class="rp-card-body"><span class="rp-label">01 · 연결 프로필</span><div class="rp-name">아직 뽑지 않았어요</div><div class="rp-detail"></div></div><button data-draw="profile" aria-label="연결 프로필 다시 뽑기">↻</button></section>
             <section class="rp-card" data-kind="preset"><div class="rp-card-body"><span class="rp-label">02 · 채팅 완성 프리셋</span><div class="rp-name">아직 뽑지 않았어요</div><div class="rp-detail"></div></div><button data-draw="preset" aria-label="프리셋 다시 뽑기">↻</button></section>
@@ -94,7 +92,7 @@ function describe() {
     if (run.mode !== 'all' && !run.complete) say('대화 기록을 확인하고 있어요…');
     else if (run.selection.profile?.mode !== 'cc' && run.selection.profile && run.selection.preset) say('텍스트 완성 프로필과 채팅 완성 프리셋은 함께 적용할 수 없어요. 연결 프로필을 다시 뽑아 주세요.');
     else if (run.mode !== 'all' && unknown) say(`기록을 확인하지 못한 ${unknown}명은 제외했어요. ‘목록 다시 확인’으로 재시도할 수 있어요.`);
-    else say('각 ↻ 버튼으로 하나만, 전체 버튼으로 모두 다시 뽑아요.');
+    else say('');
 }
 
 async function scan(session) {
@@ -168,7 +166,7 @@ function initialize() {
     const panel = document.createElement('div');
     panel.id = 'random-play-settings';
     panel.className = 'random-play-settings';
-    panel.innerHTML = '<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>🎲 랜덤플레이</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p>연결 프로필 · 프리셋 · 캐릭터를 랜덤으로 조합해요.</p><button class="menu_button">🎲 랜덤플레이 열기</button></div></div>';
+    panel.innerHTML = '<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>🎲 랜덤플레이</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p>연결 프로필 · 프리셋 · 캐릭터를 랜덤으로 조합해요.</p><button class="menu_button rp-open">🎲 랜덤플레이 열기</button></div></div>';
     panel.querySelector('button').addEventListener('click', open);
     const container = document.querySelector('#extensions_settings2, #extensions_settings');
     if (container) container.append(panel);
