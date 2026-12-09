@@ -53,12 +53,13 @@ function fixture() {
         preflight:()=>calls.push('preflight'),ensureSafe:async()=>calls.push('safe'),
         openCharacter:async avatar=>calls.push('character:'+avatar),applyProfile:async()=>calls.push('profile'),
         captureConnection:async()=>{calls.push('capture');return 'connection';},
-        applyPreset:async()=>calls.push('preset'),restoreConnection:async value=>calls.push('restore:'+value)};
+        applyPreset:async()=>calls.push('preset'),restoreConnection:async value=>calls.push('restore:'+value),
+        settlePreset:async()=>calls.push('settle'),connect:async()=>calls.push('connect')};
     return {host,calls,selection:{profile,preset,character}};
 }
 test('apply opens character, waits for profile/preset and restores connection in order', async()=>{
     const {host,calls,selection}=fixture();await core.applySelection(selection,host);
-    assert.deepEqual(calls,['preflight','safe','character:c.png','safe','profile','capture','preset','restore:connection']);
+    assert.deepEqual(calls,['preflight','safe','character:c.png','safe','profile','capture','preset','restore:connection','settle','connect']);
 });
 test('deleted selections and incompatible profiles are rejected before mutation',async()=>{
     const {host,calls,selection}=fixture();host.presets=()=>[];
@@ -79,4 +80,13 @@ test('failed profile stops preset application and reports possible partial chang
     const {host,calls,selection}=fixture();host.applyProfile=async()=>{throw Error('profile failed');};
     await assert.rejects(core.applySelection(selection,host),/일부 항목/);
     assert.equal(calls.includes('preset'),false);
+});
+
+test('a preset overridden during final connection is not reported as success',async()=>{
+    const {host,selection}=fixture();host.connect=async()=>{host.selectedPreset=()=> 'Profile preset';};
+    await assert.rejects(core.applySelection(selection,host),/연결 중 프리셋이 다시 변경/);
+});
+test('connection failure is reported after settings without pretending the apply succeeded',async()=>{
+    const {host,selection}=fixture();host.connect=async()=>{throw Error('connection failed');};
+    await assert.rejects(core.applySelection(selection,host),/connection failed.*일부 항목/);
 });

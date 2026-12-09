@@ -140,7 +140,14 @@ async function apply() {
     try {
         await applySelection(session.selection, host);
         if (!active(session)) return;
-        say('적용했어요! 창을 닫고 대화를 시작하면 돼요.');
+        session.focus = null;
+        session.applying = false;
+        dialog.close();
+        // Use the host's own drawer toggles so its icons and layout stay in sync.
+        for (const drawer of document.querySelectorAll('.drawer-content.openDrawer')) {
+            if (drawer.classList.contains('pinnedOpen') && !drawer.querySelector('#random-play-settings')) continue;
+            drawer.closest('.drawer')?.querySelector('.drawer-toggle')?.click();
+        }
     } catch (error) {
         if (active(session)) { session.pending = Boolean(error.pending); say(error.message || '적용하지 못했어요. 현재 설정을 확인해 주세요.'); }
     } finally {

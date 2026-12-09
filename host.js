@@ -1,8 +1,11 @@
-export function createHost(getContext = () => SillyTavern.getContext()) {
+export function createHost(getContext = () => SillyTavern.getContext(), {
+    loadMain = () => import('/script.js'),
+    loadOpenAI = () => import('/scripts/openai.js'),
+} = {}) {
     const connectionCommands = ['api', 'api-url', 'model', 'proxy', 'secret-id'];
     const command = name => getContext().SlashCommandParser?.commands?.[name];
     // Call native callbacks with literal values: names containing pipes/macros are not scripts.
-    const call = (name, value = '') => command(name).callback({ quiet: 'true', await: 'true', timeout: '0' }, value);
+    const call = (name, value = '') => command(name).callback({ quiet: 'true', await: 'true', timeout: '0', connect: 'false' }, value);
     let pending = false;
     async function bounded(operation) {
         let timer;
@@ -18,6 +21,19 @@ export function createHost(getContext = () => SillyTavern.getContext()) {
         finally { clearTimeout(timer); }
     }
     const host = {
+        async settlePreset() {
+            const module = await loadOpenAI();
+            if (typeof module.getPresetApplicationPromise !== 'function') return;
+            // A preset event is emitted before all of its subscribers finish.
+            // Wait for the native operation, including any replacement it starts.
+            await bounded((async () => {
+                let current;
+                do {
+                    current = module.getPresetApplicationPromise();
+                    await current;
+                } while (current !== module.getPresetApplicationPromise());
+            })());
+        },
         characters() {
             const seen = new Set();
             return (getContext().characters || []).filter(c => c?.avatar && !seen.has(c.avatar) && seen.add(c.avatar))
@@ -54,7 +70,7 @@ export function createHost(getContext = () => SillyTavern.getContext()) {
             }
         },
         async ensureSafe() {
-            const main = await import('/script.js');
+            const main = await loadMain();
             if (typeof main.isGenerating !== 'function') throw Error('안전한 전환을 확인할 수 없어요. 실리태번을 업데이트해 주세요.');
             if (main.isGenerating() || main.isChatSaving) throw Error('답변 생성이나 저장이 끝난 뒤 적용해 주세요.');
             if (document.querySelector('#send_textarea')?.value?.trim() || document.querySelector('.edit_textarea, .reasoning_edit_textarea')) {
@@ -68,6 +84,7 @@ export function createHost(getContext = () => SillyTavern.getContext()) {
             if (ctx.groupId || ctx.characters[ctx.characterId]?.avatar !== avatar) {
                 await bounded(ctx.selectCharacterById(id, { switchMenu: false }));
             }
+            if (getContext().mainApi === 'openai') await host.settlePreset();
             const after = getContext();
             if (after.groupId || after.characters[after.characterId]?.avatar !== avatar) throw Error('채팅 전환이 완료되지 않았어요.');
         },
@@ -87,6 +104,7 @@ export function createHost(getContext = () => SillyTavern.getContext()) {
                 select.value = profile.id;
                 select.dispatchEvent(new Event('change', { bubbles: true }));
                 await bounded(loaded);
+                if (getContext().mainApi === 'openai') await host.settlePreset();
                 if (getContext().extensionSettings.connectionManager.selectedProfile !== profile.id) throw Error('연결 프로필 적용을 확인하지 못했어요.');
                 const saved = getContext().extensionSettings.connectionManager.profiles.find(p => p.id === profile.id);
                 for (const name of connectionCommands) {
@@ -108,6 +126,9 @@ export function createHost(getContext = () => SillyTavern.getContext()) {
         },
         async restoreConnection(values) {
             for (const [name, value] of values) {
+                // Rotating even the same secret resets main_api and disconnects ST.
+                // Avoid redundant API/model/proxy changes and their extension hooks.
+                if (String(await call(name)) === value) continue;
                 await bounded(Promise.resolve(call(name, value)));
                 if (String(await call(name)) !== value) throw Error('연결 설정을 유지하지 못했어요. 연결 메뉴에서 확인해 주세요.');
             }
@@ -122,7 +143,32 @@ export function createHost(getContext = () => SillyTavern.getContext()) {
             const applied = new Promise(resolve => { listener = resolve; ctx.eventSource.on(event, listener); });
             try {
                 await bounded(Promise.all([Promise.resolve(manager.selectPreset(value)), applied]));
+                await host.settlePreset();
             } finally { ctx.eventSource.removeListener(event, listener); }
+        },
+        async connect() {
+            const ctx = getContext();
+            const event = (ctx.eventTypes || ctx.event_types)?.ONLINE_STATUS_CHANGED;
+            const main = await loadMain();
+            const api = await call('api');
+            const selector = main.CONNECT_API_MAP?.[api]?.button;
+            const button = selector && document.querySelector(selector);
+            if (!button || !event) throw Error('자동 연결을 지원하지 않는 환경이에요. 연결 메뉴에서 연결해 주세요.');
+            main.cancelStatusCheck?.('Random Play: connect using the final settings');
+            let listener, timer;
+            try {
+                await new Promise((resolve, reject) => {
+                    listener = status => { if (status && status !== 'no_connection') resolve(); };
+                    ctx.eventSource.on(event, listener);
+                    timer = setTimeout(() => reject(Error('설정은 변경됐지만 연결을 확인하지 못했어요. API 키와 서버 상태를 확인해 주세요.')), 15000);
+                    // The normal Connect button checks status; it does not generate a reply.
+                    button.click();
+                });
+            } finally {
+                clearTimeout(timer);
+                ctx.eventSource.removeListener(event, listener);
+            }
+            if (getContext().mainApi === 'openai') await host.settlePreset();
         },
         async request(path, body, signal) {
             const controller = new AbortController();

@@ -5,10 +5,11 @@ let createHost;
 test.before(async()=>{({createHost}=await import('../host.js'));});
 function fixture(){
     const emitter=new EventEmitter();
-    const events={CONNECTION_PROFILE_LOADED:'profile',OAI_PRESET_CHANGED_AFTER:'preset'};
+    const events={CONNECTION_PROFILE_LOADED:'profile',OAI_PRESET_CHANGED_AFTER:'preset',ONLINE_STATUS_CHANGED:'online'};
     const saved={id:'id',name:'<None> | /send {{user}}',mode:'cc',api:'openai',model:'chosen'};
     const select=new EventTarget();select.options=[{value:'id'}];select.value='';
-    global.document={querySelector:selector=>selector==='#connection_profiles'?select:null};
+    const connectButton={click:()=>{log.push('connect');emitter.emit('online','Connected');}};
+    global.document={querySelector:selector=>selector==='#connection_profiles'?select:selector==='#api_button_openai'?connectButton:null};
     const values={api:'openai',model:'chosen','api-url':'https://example.invalid',proxy:'None','secret-id':'key-id'};
     const log=[];
     const commands=Object.fromEntries(Object.keys(values).map(key=>[key,{callback:async(args,value)=>{
@@ -26,8 +27,9 @@ function fixture(){
     select.addEventListener('change',()=>{
         setTimeout(()=>{ctx.extensionSettings.connectionManager.selectedProfile=select.value;emitter.emit('profile',saved.name);},5);
     });
-    const host=createHost(()=>ctx);
-    return {host,ctx,manager,values,log,emitter,saved,select};
+    const native={operation:Promise.resolve(),getPresetApplicationPromise(){return this.operation;}};
+    const host=createHost(()=>ctx,{loadOpenAI:async()=>native,loadMain:async()=>({CONNECT_API_MAP:{openai:{button:'#api_button_openai'}}})});
+    return {host,ctx,manager,values,log,emitter,saved,select,native,connectButton};
 }
 test('inventories deduplicate avatars and use only chat-completion presets',()=>{
     const {host,ctx}=fixture();assert.equal(host.characters().length,1);assert.equal(host.presets()[0].name,'A | /send {{char}}');
@@ -68,4 +70,36 @@ test('character indices are resolved from current avatar order and failed switch
     await host.openCharacter('a.png');assert.equal(ctx.characterId,1);
     ctx.characterId=0;ctx.selectCharacterById=async()=>{};
     await assert.rejects(host.openCharacter('a.png'),/전환이 완료되지/);
+});
+
+test('unchanged connection values do not rotate the key or reset the API',async()=>{
+    const {host,log}=fixture();
+    const snapshot=await host.captureConnection();await host.restoreConnection(snapshot);
+    assert.deepEqual(log,[]);
+});
+test('waits for native preset work after the loaded event before restoring connection',async()=>{
+    const {host,manager,native,values,log,emitter}=fixture();
+    const select=manager.selectPreset;
+    manager.selectPreset=value=>{
+        native.operation=(async()=>{await select(value);await new Promise(r=>setTimeout(r,15));values.model='late-preset-model';log.push('native-finished');})();
+    };
+    const snapshot=await host.captureConnection();await host.applyPreset(host.presets()[0]);await host.restoreConnection(snapshot);
+    assert.equal(values.model,'chosen');assert.ok(log.indexOf('native-finished')<log.indexOf('model'));
+    assert.equal(emitter.listenerCount('preset'),0);
+});
+test('profile completion waits for a pending saved preset before starting the random preset',async()=>{
+    const {host,saved,native,log}=fixture();
+    native.operation=new Promise(resolve=>setTimeout(()=>{log.push('profile-preset-finished');resolve();},20));
+    await host.applyProfile(saved);log.push('profile-done');
+    assert.deepEqual(log,['profile-preset-finished','profile-done']);
+});
+test('connect uses the native button and removes its status listener',async()=>{
+    const {host,log,emitter}=fixture();await host.connect();
+    assert.deepEqual(log,['connect']);assert.equal(emitter.listenerCount('online'),0);
+});
+test('failed connection stays an error and cleans up the status listener',async()=>{
+    const {host,connectButton,emitter}=fixture();connectButton.click=()=>emitter.emit('online','no_connection');
+    const real=global.setTimeout;global.setTimeout=(callback,delay,...args)=>real(callback,delay===15000?20:delay,...args);
+    try{await assert.rejects(host.connect(),/연결을 확인하지 못/);assert.equal(emitter.listenerCount('online'),0);}
+    finally{global.setTimeout=real;}
 });

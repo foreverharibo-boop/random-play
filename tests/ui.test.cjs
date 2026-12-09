@@ -14,7 +14,8 @@ async function fixture({histories={},characters=['A','B','C'],profiles=['P1','P2
     page.on('pageerror',error=>errors.push(error.message));
     await page.route('http://silly.test/**',async route=>{
         const url=new URL(route.request().url());
-        if(url.pathname==='/script.js')return route.fulfill({contentType:'text/javascript',body:'export const isGenerating=()=>window.generating; export const isChatSaving=false;'});
+        if(url.pathname==='/script.js')return route.fulfill({contentType:'text/javascript',body:'export const isGenerating=()=>window.generating; export const isChatSaving=false; export const CONNECT_API_MAP={openai:{button:"#api_button_openai"}};'});
+        if(url.pathname==='/scripts/openai.js')return route.fulfill({contentType:'text/javascript',body:'const idle=Promise.resolve(); export const getPresetApplicationPromise=()=>window.presetOperation||idle;'});
         if(url.pathname.startsWith('/extension/')){
             const file=path.join(root,path.basename(url.pathname));
             return route.fulfill({contentType:file.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(file,'utf8')});
@@ -28,12 +29,12 @@ async function fixture({histories={},characters=['A','B','C'],profiles=['P1','P2
             return route.fulfill({json:history});
         }
         if(url.pathname==='/thumbnail')return route.fulfill({status:404,body:''});
-        return route.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/extension/style.css"><style>body{--SmartThemeBlurTintColor:#f8f4e8;--SmartThemeBodyColor:#43394f;--SmartThemeBorderColor:#d8d0df;background:#eee}</style><div id="extensions_settings2"></div><div id="extensionsMenu"></div><select id="connection_profiles"></select><textarea id="send_textarea"></textarea><div id="chat">Original chat</div>`});
+        return route.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/extension/style.css"><style>body{--SmartThemeBlurTintColor:#f8f4e8;--SmartThemeBodyColor:#43394f;--SmartThemeBorderColor:#d8d0df;background:#eee}</style><div class="drawer"><button class="drawer-toggle" id="fixture-toggle">Extensions</button><div class="drawer-content openDrawer"><div id="extensions_settings2"></div></div></div><button id="api_button_openai">Connect</button><div id="extensionsMenu"></div><select id="connection_profiles"></select><textarea id="send_textarea"></textarea><div id="chat">Original chat</div>`});
     });
     await page.goto('http://silly.test/');
     await page.evaluate(({characters,profiles,presets})=>{
         const handlers=new Map();
-        const events={APP_READY:'ready',CONNECTION_PROFILE_LOADED:'profile-loaded',OAI_PRESET_CHANGED_AFTER:'preset-loaded'};
+        const events={APP_READY:'ready',CONNECTION_PROFILE_LOADED:'profile-loaded',OAI_PRESET_CHANGED_AFTER:'preset-loaded',ONLINE_STATUS_CHANGED:'online'};
         window.log=[];window.generating=false;window.presetDelay=10;
         window.connection={api:'openai',model:'original-model','api-url':'https://example.invalid',proxy:'None','secret-id':'key-reference'};
         const source={profiles:profiles.map((name,i)=>({id:'p'+i,name,mode:'cc',api:'openai',model:'model'+i})),selectedProfile:null};
@@ -73,6 +74,8 @@ async function fixture({histories={},characters=['A','B','C'],profiles=['P1','P2
             ctx.mainApi=profile.mode==='cc'?'openai':'textgenerationwebui';
             log.push('profile-end');await ctx.eventSource.emit(events.CONNECTION_PROFILE_LOADED,profile.name);
         });
+        document.getElementById('api_button_openai').addEventListener('click',()=>{log.push('connect');ctx.eventSource.emit(events.ONLINE_STATUS_CHANGED,'Connected');});
+        document.getElementById('fixture-toggle').addEventListener('click',()=>{document.querySelector('.drawer-content').classList.toggle('openDrawer');});
         window.SillyTavern={getContext:()=>ctx};
     },{characters,profiles,presets});
     await page.evaluate(()=>import('/extension/index.js'));
@@ -164,19 +167,20 @@ test('applying respects draft/generation guards and restores the profile model a
         await page.evaluate(()=>{generating=false;document.querySelector('#send_textarea').value='draft';});
         await page.locator('.rp-apply').click();await page.getByText(/작성하거나 수정 중인/).waitFor();assert.deepEqual(await page.evaluate(()=>log),[]);
         await page.evaluate(()=>{document.querySelector('#send_textarea').value='';ctx.characters.reverse();});
-        await page.locator('.rp-apply').click();await page.getByText(/적용했어요/).waitFor();
+        await page.locator('.rp-apply').click();await page.waitForFunction(()=>!document.querySelector('dialog').open);
         const state=await page.evaluate(()=>({log,connection,selectedPreset,selected:ctx.extensionSettings.connectionManager.selectedProfile}));
         assert.equal(state.log[0],'character:'+character+'.png');
         assert.ok(state.log.indexOf('profile-end')<state.log.indexOf('preset-start'));
         assert.ok(state.log.indexOf('preset-end')<state.log.indexOf('set:api:openai'));
         assert.equal(state.connection.model,state.selected==='p0'?'model0':'model1');assert.equal(state.selectedPreset,preset);
-        assert.deepEqual(errors,[]);
+        assert.equal(await page.locator('.drawer-content').evaluate(e=>e.classList.contains('openDrawer')),false);
+        assert.equal(state.log.at(-1),'connect');assert.deepEqual(errors,[]);
     }finally{await page.close();}
 });
 test('literal profile and preset names cannot run slash commands or macros',async()=>{
     const {page}=await fixture({profiles:['<None> | /send BAD {{user}}'],presets:['A | /send BAD {{char}}']});
     try{
-        await page.locator('.rp-all').click();await page.locator('.rp-apply').click();await page.getByText(/적용했어요/).waitFor();
+        await page.locator('.rp-all').click();await page.locator('.rp-apply').click();await page.waitForFunction(()=>!document.querySelector('dialog').open);
         assert.equal(await page.evaluate(()=>selectedPreset),'A | /send BAD {{char}}');
         assert.equal(await page.evaluate(()=>ctx.extensionSettings.connectionManager.selectedProfile),'p0');
     }finally{await page.close();}
@@ -185,7 +189,7 @@ test('a legacy synchronous preset selector still waits for its asynchronous load
     const {page}=await fixture();
     try{
         await page.evaluate(()=>{const manager=ctx.getPresetManager('openai'),original=manager.selectPreset;manager.selectPreset=value=>{original(value);};presetDelay=80;});
-        await page.locator('.rp-all').click();await page.locator('.rp-apply').click();await page.getByText(/적용했어요/).waitFor();
+        await page.locator('.rp-all').click();await page.locator('.rp-apply').click();await page.waitForFunction(()=>!document.querySelector('dialog').open);
         assert.equal(await page.evaluate(()=>connection.api),'openai');
         const log=await page.evaluate(()=>window.log);assert.ok(log.indexOf('preset-end')<log.indexOf('set:api:openai'));
     }finally{await page.close();}
@@ -224,7 +228,8 @@ test('apply locks rerolls/close, releases listeners and fits narrow portrait and
         await page.locator('.rp-all').click();const handlers=await page.evaluate(()=>handlerCount());
         await page.evaluate(()=>presetDelay=200);await page.locator('.rp-apply').click();
         assert.equal(await page.locator('.rp-all').isDisabled(),true);assert.equal(await page.locator('.rp-close').isDisabled(),true);
-        await page.getByText(/적용했어요/).waitFor();assert.equal(await page.evaluate(()=>handlerCount()),handlers);
+        await page.waitForFunction(()=>!document.querySelector('dialog').open);assert.equal(await page.evaluate(()=>handlerCount()),handlers);
+        await page.locator('#random-play-menu').click();
         const box=await page.locator('dialog').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390&&box.y>=0&&box.y+box.height<=844);
         if(process.env.PICKER_SCREENSHOT)await page.screenshot({path:process.env.PICKER_SCREENSHOT});
         await page.setViewportSize({width:320,height:568});

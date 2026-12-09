@@ -71,7 +71,12 @@ export async function applySelection(selection, host) {
             await host.applyPreset(preset);
             // A CC preset also stores API/model values. Preserve the chosen connection.
             await host.restoreConnection(connection);
+            await host.settlePreset();
             if (host.selectedPreset() !== preset.name) throw Error('프리셋 적용을 확인하지 못했어요.');
+        }
+        if (profile || preset) {
+            await host.connect();
+            if (preset && host.selectedPreset() !== preset.name) throw Error('연결 중 프리셋이 다시 변경됐어요. 자동 프리셋·프로필 전환 확장을 확인해 주세요.');
         }
         return { profile, preset, character };
     } catch (error) {
