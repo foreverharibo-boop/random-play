@@ -238,3 +238,31 @@ test('apply locks rerolls/close, releases listeners and fits narrow portrait and
         const button=await page.locator('.rp-apply').boundingBox();assert.ok(button.y>=0&&button.y+button.height<=360);assert.deepEqual(errors,[]);
     }finally{await page.close();}
 });
+
+test('reopening a filtered picker reuses history; manual refresh reads it again',async()=>{
+    const {page,requests}=await fixture();
+    try{
+        await page.locator('[data-mode=new]').click();
+        await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
+        const count=requests.length;assert.equal(count,3);
+        await page.locator('.rp-close').click();await page.locator('#random-play-menu').click();
+        assert.equal(await page.locator('[data-draw=character]').isDisabled(),false);
+        await page.locator('[data-draw=character]').click();assert.equal(requests.length,count);
+        await page.locator('.rp-refresh').click();
+        await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
+        assert.equal(requests.length,count*2);
+    }finally{await page.close();}
+});
+test('a newly added character is the only history request on reopening',async()=>{
+    const {page,requests}=await fixture();
+    try{
+        await page.locator('[data-mode=new]').click();
+        await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
+        const count=requests.length;
+        await page.locator('.rp-close').click();
+        await page.evaluate(()=>ctx.characters.push({name:'D',avatar:'D.png'}));
+        await page.locator('#random-play-menu').click();
+        await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
+        assert.equal(requests.length,count+1);assert.equal(requests.at(-1).body.avatar_url,'D.png');
+    }finally{await page.close();}
+});

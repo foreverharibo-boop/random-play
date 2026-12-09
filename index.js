@@ -1,9 +1,11 @@
-import { applySelection, classifyCharacter, livePlayed, pick, scanCharacters } from './core.js';
+import { applySelection, livePlayed, pick, scanCharacters } from './core.js';
 import { createHost } from './host.js';
+import { createHistoryCache, watchHistoryChanges } from './history-cache.js';
 
 const getContext = () => SillyTavern.getContext();
 const host = createHost(getContext);
 const KEY = 'randomPlay';
+const historyCache = createHistoryCache();
 let dialog, run;
 const $ = selector => dialog.querySelector(selector);
 const active = session => run === session && dialog.open && !session.abort.signal.aborted;
@@ -101,12 +103,13 @@ function describe() {
 }
 
 async function scan(session) {
-    const characters = host.characters();
+    const characters = host.characters().filter(character => !session.states.has(character.avatar));
+    const known = session.states.size;
     const states = await scanCharacters(characters,
-        character => classifyCharacter(character, getContext, (path, body) => host.request(path, body, session.abort.signal)),
-        session.abort.signal, done => { if (active(session)) { session.progress = done; render(); } });
+        character => historyCache.classify(character, getContext, (path, body) => host.request(path, body, session.abort.signal), session.abort.signal),
+        session.abort.signal, done => { if (active(session)) { session.progress = known + done; render(); } });
     if (!active(session)) return;
-    session.states = states;
+    for (const [avatar, state] of states) session.states.set(avatar, state);
     session.complete = true;
     render(); describe();
 }
@@ -119,7 +122,7 @@ function setMode(mode) {
     ctx.extensionSettings[KEY] = { ...ctx.extensionSettings[KEY], mode };
     ctx.saveSettingsDebounced();
     render(); describe();
-    if (mode !== 'all' && !run.scan) run.scan = scan(run);
+    if (mode !== 'all' && !run.complete && !run.scan) run.scan = scan(run);
 }
 
 function draw(kind) {
@@ -155,13 +158,17 @@ async function apply() {
     }
 }
 
-function refresh() {
+function refresh(force = true, preserveSelection = false) {
     if (!run || run.applying) return;
     const mode = run.mode;
     run.abort?.abort();
-    run = { mode, states: new Map(), complete: false, scan: null, progress: 0, abort: new AbortController(), selection: {}, applying: false, pending: false, focus: run.focus };
+    if (force) historyCache.clear();
+    const characters = host.characters();
+    const states = historyCache.snapshot(characters, getContext());
+    const selection = preserveSelection ? { ...run.selection, character: null } : {};
+    run = { mode, states, complete: states.size === characters.length, scan: null, progress: states.size, abort: new AbortController(), selection, applying: false, pending: Boolean(run.pending), focus: run.focus };
     render(); describe();
-    if (mode !== 'all') run.scan = scan(run);
+    if (mode !== 'all' && !run.complete) run.scan = scan(run);
 }
 
 function open() {
@@ -170,7 +177,7 @@ function open() {
     const saved = getContext().extensionSettings[KEY]?.mode;
     run = { mode: ['new', 'played', 'all'].includes(saved) ? saved : 'all', focus: document.activeElement };
     dialog.showModal();
-    refresh();
+    refresh(false);
 }
 
 function initialize() {
@@ -194,6 +201,15 @@ function initialize() {
 }
 
 const ctx = getContext();
+let historyRefreshQueued = false;
+watchHistoryChanges(historyCache, getContext, () => {
+    if (!run || !dialog?.open || run.applying || historyRefreshQueued) return;
+    historyRefreshQueued = true;
+    queueMicrotask(() => {
+        historyRefreshQueued = false;
+        if (run && dialog?.open && !run.applying) refresh(false, true);
+    });
+});
 const initialized = (ctx.eventTypes || ctx.event_types)?.APP_READY;
 if (initialized && ctx.eventSource?.on) ctx.eventSource.on(initialized, initialize);
 // Also cover versions whose APP_READY listeners are not replayed after initialization.

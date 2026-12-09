@@ -1,10 +1,10 @@
 {
   "name": "sillytavern-random-play",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/core.test.cjs tests/host.test.cjs",
+    "test": "node --test tests/core.test.cjs tests/host.test.cjs tests/history-cache.test.cjs",
     "test:browser": "node --test tests/ui.test.cjs"
   }
 }
