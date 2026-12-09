@@ -169,12 +169,12 @@ test('applying respects draft/generation guards and restores the profile model a
         await page.evaluate(()=>{document.querySelector('#send_textarea').value='';ctx.characters.reverse();});
         await page.locator('.rp-apply').click();await page.waitForFunction(()=>!document.querySelector('dialog').open);
         const state=await page.evaluate(()=>({log,connection,selectedPreset,selected:ctx.extensionSettings.connectionManager.selectedProfile}));
-        assert.equal(state.log[0],'character:'+character+'.png');
+        assert.ok(state.log.indexOf('connect')<state.log.indexOf('character:'+character+'.png'));
         assert.ok(state.log.indexOf('profile-end')<state.log.indexOf('preset-start'));
         assert.ok(state.log.indexOf('preset-end')<state.log.indexOf('set:api:openai'));
         assert.equal(state.connection.model,state.selected==='p0'?'model0':'model1');assert.equal(state.selectedPreset,preset);
         assert.equal(await page.locator('.drawer-content').evaluate(e=>e.classList.contains('openDrawer')),false);
-        assert.equal(state.log.at(-1),'connect');assert.deepEqual(errors,[]);
+        assert.equal(state.log.at(-1),'character:'+character+'.png');assert.deepEqual(errors,[]);
     }finally{await page.close();}
 });
 test('literal profile and preset names cannot run slash commands or macros',async()=>{
@@ -264,5 +264,27 @@ test('a newly added character is the only history request on reopening',async()=
         await page.locator('#random-play-menu').click();
         await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
         assert.equal(requests.length,count+1);assert.equal(requests.at(-1).body.avatar_url,'D.png');
+    }finally{await page.close();}
+});
+
+test('picker hands off before a slow chat-open extension and never changes settings during it',async()=>{
+    const {page,errors}=await fixture();
+    try{
+        await page.evaluate(()=>{
+            ctx.selectCharacterById=async id=>{
+                window.hookState={preset:selectedPreset,model:connection.model,connected:log.includes('connect'),popupOpen:document.querySelector('dialog').open};
+                ctx.characterId=id;ctx.groupId=null;
+                await new Promise(resolve=>{window.finishChatHook=resolve;});
+                window.hookFinished=true;
+            };
+        });
+        await page.locator('.rp-all').click();const chosen=await cardName(page,'preset');
+        await page.locator('.rp-apply').click();await page.waitForFunction(()=>window.hookState);
+        const during=await page.evaluate(()=>hookState);
+        assert.equal(during.preset,chosen);assert.equal(during.connected,true);assert.equal(during.popupOpen,false);
+        assert.equal(await page.locator('.drawer-content').evaluate(e=>e.classList.contains('openDrawer')),false);
+        const before=await page.evaluate(()=>log.slice());
+        await page.evaluate(()=>finishChatHook());await page.waitForFunction(()=>window.hookFinished);
+        assert.deepEqual(await page.evaluate(()=>log),before);assert.deepEqual(errors,[]);
     }finally{await page.close();}
 });

@@ -52,6 +52,7 @@ export function createHost(getContext = () => SillyTavern.getContext(), {
         },
         mainApi: () => getContext().mainApi,
         selectedPreset: () => getContext().getPresetManager('openai').getSelectedPresetName(),
+        selectedProfile: () => getContext().extensionSettings.connectionManager?.selectedProfile,
         preflight({ profile, preset, character }) {
             if (pending) {
                 const error = Error('이전 적용 상태를 확인한 뒤 화면을 새로고침해 주세요.');
@@ -82,7 +83,9 @@ export function createHost(getContext = () => SillyTavern.getContext(), {
             const id = ctx.characters.findIndex(c => c?.avatar === avatar);
             if (id < 0) throw Error('캐릭터가 목록에서 사라졌어요.');
             if (ctx.groupId || ctx.characters[ctx.characterId]?.avatar !== avatar) {
-                await bounded(ctx.selectCharacterById(id, { switchMenu: false }));
+                // Native chat-open hooks may await a user's automatic translation.
+                // Settings are already applied and the picker has handed off to chat.
+                await ctx.selectCharacterById(id, { switchMenu: false });
             }
             if (getContext().mainApi === 'openai') await host.settlePreset();
             const after = getContext();

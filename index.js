@@ -7,6 +7,7 @@ const host = createHost(getContext);
 const KEY = 'randomPlay';
 const historyCache = createHistoryCache();
 let dialog, run;
+let applyInProgress = false;
 const $ = selector => dialog.querySelector(selector);
 const active = session => run === session && dialog.open && !session.abort.signal.aborted;
 const say = message => { $('.rp-status').textContent = message; };
@@ -135,25 +136,34 @@ function draw(kind) {
     render(); describe();
 }
 
+function revealChat(session) {
+    session.handedOff = true;
+    session.focus = null;
+    dialog.close();
+    // Use the host's own drawer toggles so its icons and layout stay in sync.
+    for (const drawer of document.querySelectorAll('.drawer-content.openDrawer')) {
+        if (drawer.classList.contains('pinnedOpen') && !drawer.querySelector('#random-play-settings')) continue;
+        drawer.closest('.drawer')?.querySelector('.drawer-toggle')?.click();
+    }
+}
+
 async function apply() {
     const session = run;
-    if (!session || session.applying || session.pending) return;
+    if (!session || applyInProgress || session.applying || session.pending) return;
+    applyInProgress = true;
     session.applying = true;
     render(); say('뽑은 조합을 적용하고 있어요…');
     try {
-        await applySelection(session.selection, host);
-        if (!active(session)) return;
-        session.focus = null;
-        session.applying = false;
-        dialog.close();
-        // Use the host's own drawer toggles so its icons and layout stay in sync.
-        for (const drawer of document.querySelectorAll('.drawer-content.openDrawer')) {
-            if (drawer.classList.contains('pinnedOpen') && !drawer.querySelector('#random-play-settings')) continue;
-            drawer.closest('.drawer')?.querySelector('.drawer-toggle')?.click();
-        }
+        await applySelection(session.selection, host, () => revealChat(session));
+        if (active(session)) revealChat(session);
     } catch (error) {
         if (active(session)) { session.pending = Boolean(error.pending); say(error.message || '적용하지 못했어요. 현재 설정을 확인해 주세요.'); }
+        else if (session.handedOff) {
+            if (globalThis.toastr?.error) globalThis.toastr.error(error.message, '랜덤플레이');
+            else console.error('[Random Play]', error);
+        }
     } finally {
+        applyInProgress = false;
         if (active(session)) { session.applying = false; render(); }
     }
 }
@@ -172,6 +182,10 @@ function refresh(force = true, preserveSelection = false) {
 }
 
 function open() {
+    if (applyInProgress) {
+        globalThis.toastr?.info('채팅 전환이 마무리되는 중이에요.', '랜덤플레이');
+        return;
+    }
     if (!dialog) buildDialog();
     if (dialog.open) return;
     const saved = getContext().extensionSettings[KEY]?.mode;

@@ -45,7 +45,7 @@ export async function scanCharacters(characters, classify, signal, progress = ()
 }
 
 // Preview stays separate from all host mutations. Resolve IDs afresh before applying.
-export async function applySelection(selection, host) {
+export async function applySelection(selection, host, onChatOpening = () => {}) {
     const profile = selection.profile && host.profiles().find(p => p.id === selection.profile.id);
     const preset = selection.preset && host.presets().find(p => p.id === selection.preset.id);
     const character = selection.character && host.characters().find(c => c.avatar === selection.character.avatar);
@@ -60,9 +60,7 @@ export async function applySelection(selection, host) {
     await host.ensureSafe();
     let changed = false;
     try {
-        // Character bindings may switch the connection/preset; apply our choices afterwards.
-        if (character) { changed = true; await host.openCharacter(character.avatar); }
-        await host.ensureSafe();
+        // Chat-open hooks (including auto-translation) must see the final settings.
         if (profile) { changed = true; await host.applyProfile(profile); }
         if (preset) {
             if (host.mainApi() !== 'openai') throw Error('채팅 완성 연결이 적용되지 않았어요.');
@@ -77,6 +75,20 @@ export async function applySelection(selection, host) {
         if (profile || preset) {
             await host.connect();
             if (preset && host.selectedPreset() !== preset.name) throw Error('연결 중 프리셋이 다시 변경됐어요. 자동 프리셋·프로필 전환 확장을 확인해 주세요.');
+        }
+        if (character) {
+            const connection = (profile || preset) ? await host.captureConnection() : null;
+            await host.ensureSafe();
+            await onChatOpening();
+            changed = true;
+            await host.openCharacter(character.avatar);
+            // Detect character bindings without rewriting settings while a chat
+            // extension may already be translating or generating in the new chat.
+            if ((preset && host.selectedPreset() !== preset.name)
+                || (profile && host.selectedProfile() !== profile.id)
+                || (connection && JSON.stringify(await host.captureConnection()) !== JSON.stringify(connection))) {
+                throw Error('채팅을 여는 중 연결이나 프리셋이 변경됐어요. 캐릭터에 연결된 자동 설정을 확인해 주세요.');
+            }
         }
         return { profile, preset, character };
     } catch (error) {

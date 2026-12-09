@@ -103,3 +103,11 @@ test('failed connection stays an error and cleans up the status listener',async(
     try{await assert.rejects(host.connect(),/연결을 확인하지 못/);assert.equal(emitter.listenerCount('online'),0);}
     finally{global.setTimeout=real;}
 });
+
+test('slow native chat hooks are not treated as a 30-second settings timeout',async()=>{
+    const {host,ctx}=fixture();
+    ctx.selectCharacterById=async id=>{ctx.characterId=id;await new Promise(resolve=>setTimeout(resolve,45));};
+    const real=global.setTimeout;global.setTimeout=(callback,delay,...args)=>real(callback,delay===30000?10:delay,...args);
+    try{await host.openCharacter('a.png');assert.equal(ctx.characterId,0);}
+    finally{global.setTimeout=real;}
+});

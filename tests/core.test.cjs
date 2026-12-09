@@ -49,7 +49,7 @@ test('closing a scan stops queued requests and ignores unfinished results', asyn
 
 function fixture() {
     const calls=[];const profile={id:'p',name:'Profile',mode:'cc'},preset={id:'q',name:'Prompt'},character={avatar:'c.png',name:'Char'};
-    const host={profiles:()=>[profile],presets:()=>[preset],characters:()=>[character],mainApi:()=> 'openai',selectedPreset:()=> 'Prompt',
+    const host={profiles:()=>[profile],presets:()=>[preset],characters:()=>[character],mainApi:()=> 'openai',selectedPreset:()=> 'Prompt',selectedProfile:()=> 'p',
         preflight:()=>calls.push('preflight'),ensureSafe:async()=>calls.push('safe'),
         openCharacter:async avatar=>calls.push('character:'+avatar),applyProfile:async()=>calls.push('profile'),
         captureConnection:async()=>{calls.push('capture');return 'connection';},
@@ -57,9 +57,9 @@ function fixture() {
         settlePreset:async()=>calls.push('settle'),connect:async()=>calls.push('connect')};
     return {host,calls,selection:{profile,preset,character}};
 }
-test('apply opens character, waits for profile/preset and restores connection in order', async()=>{
+test('apply prepares profile, preset and connection before opening the character', async()=>{
     const {host,calls,selection}=fixture();await core.applySelection(selection,host);
-    assert.deepEqual(calls,['preflight','safe','character:c.png','safe','profile','capture','preset','restore:connection','settle','connect']);
+    assert.deepEqual(calls,['preflight','safe','profile','capture','preset','restore:connection','settle','connect','capture','safe','character:c.png','capture']);
 });
 test('deleted selections and incompatible profiles are rejected before mutation',async()=>{
     const {host,calls,selection}=fixture();host.presets=()=>[];
@@ -74,12 +74,12 @@ test('generation/draft guard rejects before any character/profile changes',async
 test('single field applies without requiring unused inventories',async()=>{
     const {host,calls,selection}=fixture();host.profiles=host.presets=()=>[];
     await core.applySelection({character:selection.character},host);
-    assert.deepEqual(calls,['preflight','safe','character:c.png','safe']);
+    assert.deepEqual(calls,['preflight','safe','safe','character:c.png']);
 });
 test('failed profile stops preset application and reports possible partial changes',async()=>{
     const {host,calls,selection}=fixture();host.applyProfile=async()=>{throw Error('profile failed');};
     await assert.rejects(core.applySelection(selection,host),/일부 항목/);
-    assert.equal(calls.includes('preset'),false);
+    assert.equal(calls.includes('preset'),false);assert.equal(calls.includes('character:c.png'),false);
 });
 
 test('a preset overridden during final connection is not reported as success',async()=>{
@@ -89,4 +89,33 @@ test('a preset overridden during final connection is not reported as success',as
 test('connection failure is reported after settings without pretending the apply succeeded',async()=>{
     const {host,selection}=fixture();host.connect=async()=>{throw Error('connection failed');};
     await assert.rejects(core.applySelection(selection,host),/connection failed.*일부 항목/);
+});
+
+test('handoff happens with settings ready, before a slow chat-open hook starts',async()=>{
+    const {host,selection,calls}=fixture();
+    let release, started;
+    const opened=new Promise(resolve=>{started=resolve;});
+    host.openCharacter=async()=>{
+        assert.ok(calls.includes('connect'));assert.equal(calls.at(-1),'handoff');
+        calls.push('translation-start');started();
+        await new Promise(resolve=>{release=resolve;});
+        calls.push('translation-finished');
+    };
+    const applying=core.applySelection(selection,host,()=>calls.push('handoff'));
+    await opened;
+    assert.equal(calls.at(-1),'translation-start');
+    release();await applying;
+    assert.deepEqual(calls.slice(calls.indexOf('translation-start')),['translation-start','translation-finished','capture']);
+});
+test('connection failure never opens a chat or hands off the picker',async()=>{
+    const {host,selection,calls}=fixture();host.connect=async()=>{throw Error('offline');};
+    await assert.rejects(core.applySelection(selection,host,()=>calls.push('handoff')),/offline/);
+    assert.equal(calls.includes('handoff'),false);assert.equal(calls.includes('character:c.png'),false);
+});
+test('character-bound settings report conflicts without reapplying during translation',async()=>{
+    const {host,selection,calls}=fixture();
+    host.openCharacter=async()=>{calls.push('chat');host.selectedPreset=()=> 'Bound preset';};
+    await assert.rejects(core.applySelection(selection,host),/채팅을 여는 중 연결이나 프리셋이 변경/);
+    assert.deepEqual(calls.slice(calls.indexOf('chat')),['chat']);
+    assert.equal(calls.filter(call=>call==='preset').length,1);
 });
