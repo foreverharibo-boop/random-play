@@ -16,7 +16,7 @@ function buildDialog() {
     dialog.innerHTML = `
         <header class="rp-header"><div><span class="rp-eyebrow">RANDOM PLAY</span><h2 id="rp-title">🎲 랜덤플레이</h2></div><button class="rp-close" aria-label="닫기">×</button></header>
         <div class="rp-modes" role="group" aria-label="캐릭터 뽑기 범위">
-            <button data-mode="new">안 해본 캐</button><button data-mode="played">해본 캐</button><button data-mode="all">전체</button>
+            <button data-mode="new">대화 없음</button><button data-mode="played">대화 있음</button><button data-mode="all">전체</button>
         </div>
         <div class="rp-results">
             <section class="rp-card" data-kind="profile"><div class="rp-card-body"><span class="rp-label">01 · 연결 프로필</span><div class="rp-name">아직 뽑지 않았어요</div><div class="rp-detail"></div></div><button data-draw="profile" aria-label="연결 프로필 다시 뽑기">↻</button></section>
