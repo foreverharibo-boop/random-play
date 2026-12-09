@@ -40,7 +40,6 @@
 #random-play-dialog .rp-bottom { margin-bottom: 0; }
 #random-play-dialog .rp-refresh { display: block; margin: 2px 0 0 auto; border: 0; font-size: 10px; }
 #random-play-dialog [hidden] { display: none !important; }
-#random-play-menu { width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
 .random-play-settings p { font-size: 12px; }
 /* Keep the launcher horizontal even when an extension manager moves it into a popup. */
 button.rp-open.menu_button {

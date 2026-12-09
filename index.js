@@ -231,15 +231,6 @@ function initialize() {
     panel.querySelector('button').addEventListener('click', open);
     const container = document.querySelector('#extensions_settings2, #extensions_settings');
     if (container) container.append(panel);
-    const menu = document.getElementById('extensionsMenu');
-    if (menu && !document.getElementById('random-play-menu')) {
-        const button = document.createElement('button');
-        button.id = 'random-play-menu';
-        button.className = 'list-group-item flex-container flexGap5';
-        button.innerHTML = '<span class="fa-solid fa-dice" aria-hidden="true"></span><span>랜덤플레이</span>';
-        button.addEventListener('click', open);
-        menu.append(button);
-    }
 }
 
 const ctx = getContext();

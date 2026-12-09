@@ -79,7 +79,8 @@ async function fixture({histories={},characters=['A','B','C'],profiles=['P1','P2
         window.SillyTavern={getContext:()=>ctx};
     },{characters,profiles,presets});
     await page.evaluate(()=>import('/extension/index.js'));
-    await page.locator('#random-play-menu').click();
+    assert.equal(await page.locator('#extensionsMenu #random-play-menu').count(),0);
+    await page.locator('#random-play-settings .rp-open').click();
     return {page,requests,errors};
 }
 const cardName=(page,kind)=>page.locator(`[data-kind=${kind}] .rp-name`).textContent();
@@ -217,7 +218,7 @@ test('closing cancels queued history reads; reopening does not accept old result
         await page.locator('[data-mode=new]').click();await page.waitForTimeout(30);
         await page.locator('.rp-close').click();const count=requests.length;assert.ok(count<=3);
         await page.waitForTimeout(220);assert.equal(requests.length,count);
-        await page.locator('#random-play-menu').click();await page.locator('[data-mode=all]').click();
+        await page.locator('#random-play-settings .rp-open').click();await page.locator('[data-mode=all]').click();
         await page.locator('[data-draw=character]').click();const name=await cardName(page,'character');
         await page.waitForTimeout(200);assert.equal(await cardName(page,'character'),name);
     }finally{await page.close();}
@@ -229,7 +230,7 @@ test('apply locks rerolls/close, releases listeners and fits narrow portrait and
         await page.evaluate(()=>presetDelay=200);await page.locator('.rp-apply').click();
         assert.equal(await page.locator('.rp-all').isDisabled(),true);assert.equal(await page.locator('.rp-close').isDisabled(),true);
         await page.waitForFunction(()=>!document.querySelector('dialog').open);assert.equal(await page.evaluate(()=>handlerCount()),handlers);
-        await page.locator('#random-play-menu').click();
+        await page.locator('#random-play-settings .rp-open').click();
         const box=await page.locator('dialog').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390&&box.y>=0&&box.y+box.height<=844);
         if(process.env.PICKER_SCREENSHOT)await page.screenshot({path:process.env.PICKER_SCREENSHOT});
         await page.setViewportSize({width:320,height:568});
@@ -245,7 +246,7 @@ test('reopening a filtered picker reuses history; manual refresh reads it again'
         await page.locator('[data-mode=new]').click();
         await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
         const count=requests.length;assert.equal(count,3);
-        await page.locator('.rp-close').click();await page.locator('#random-play-menu').click();
+        await page.locator('.rp-close').click();await page.locator('#random-play-settings .rp-open').click();
         assert.equal(await page.locator('[data-draw=character]').isDisabled(),false);
         await page.locator('[data-draw=character]').click();assert.equal(requests.length,count);
         await page.locator('.rp-refresh').click();
@@ -261,7 +262,7 @@ test('a newly added character is the only history request on reopening',async()=
         const count=requests.length;
         await page.locator('.rp-close').click();
         await page.evaluate(()=>ctx.characters.push({name:'D',avatar:'D.png'}));
-        await page.locator('#random-play-menu').click();
+        await page.locator('#random-play-settings .rp-open').click();
         await page.waitForFunction(()=>!document.querySelector('[data-draw=character]').disabled);
         assert.equal(requests.length,count+1);assert.equal(requests.at(-1).body.avatar_url,'D.png');
     }finally{await page.close();}
@@ -319,7 +320,7 @@ test('disabling characters stops history work and allows the other fields to dra
         await page.locator('.rp-all').click();
         assert.notEqual(await cardName(page,'profile'),'아직 뽑지 않았어요');
         await page.waitForTimeout(220);const count=requests.length;assert.ok(count<=3);
-        await page.locator('.rp-close').click();await page.locator('#random-play-menu').click();
+        await page.locator('.rp-close').click();await page.locator('#random-play-settings .rp-open').click();
         assert.equal(await page.locator('[data-enable=character]').isChecked(),false);
         await page.locator('.rp-all').click();assert.equal(requests.length,count);
         await page.locator('[data-enable=character]').check();
@@ -334,7 +335,7 @@ test('empty checkbox selection disables draw and apply and survives reopening an
         assert.equal(await page.locator('.rp-all').isDisabled(),true);
         assert.equal(await page.locator('.rp-apply').isDisabled(),true);
         await page.locator('.rp-refresh').click();
-        await page.locator('.rp-close').click();await page.locator('#random-play-menu').click();
+        await page.locator('.rp-close').click();await page.locator('#random-play-settings .rp-open').click();
         for(const kind of ['profile','preset','character'])assert.equal(await page.locator(`[data-enable=${kind}]`).isChecked(),false);
         await page.locator('[data-enable=character]').check();await page.locator('.rp-all').click();
         assert.equal(await page.locator('.rp-apply').isDisabled(),false);
